@@ -1,16 +1,16 @@
-FROM node:18-slim
+FROM node:22-slim
 
-# Install Nginx and gettext-base (for the envsubst command)
-RUN apt-get update && apt-get install -y nginx gettext-base
+# Install Nginx and gettext-base (for envsubst)
+RUN apt-get update && apt-get install -y nginx gettext-base && rm -rf /var/lib/apt/lists/*
 
-# Create a working directory inside the container
+# Set working directory
 WORKDIR /usr/src/app
 
-# Copy all folders (server, load_balancer) and files into the container
+# Copy project files
 COPY . .
 
-# Grant Linux permission to execute the startup script
+# Grant execution permission to the startup script
 RUN chmod +x start.sh
 
-# Run the script when Render boots the container
+# Start the container
 CMD ["./start.sh"]

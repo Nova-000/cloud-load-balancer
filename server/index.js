@@ -1,59 +1,71 @@
 const express = require('express');
 const app = express();
 
-// Catch the injected variables from start.sh
 const PORT = process.env.PORT || 3000;
 const SERVER_NAME = process.env.SERVER_NAME || 'Unknown Server';
 
+// Reads the full server list from start.sh (e.g., "Server-1:3001,Server-2:3002,Server-3:3003")
+const ALL_SERVERS = (process.env.ALL_SERVERS || '')
+    .split(',')
+    .filter(Boolean)
+    .map(entry => {
+        const [name, port] = entry.split(':');
+        return { name, port: Number(port) };
+    });
+
 app.get('/', (req, res) => {
-    // Dynamically insert the SERVER_NAME into the web page
     res.send(`
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <title>Load Balancer Test</title>
-            <style>
-                body { 
-                    font-family: Arial, sans-serif; 
-                    display: flex; 
-                    justify-content: center; 
-                    align-items: center; 
-                    height: 100vh; 
-                    background-color: #f4f4f9; 
-                    margin: 0;
-                }
-                .container { 
-                    text-align: center; 
-                    background: #ffffff; 
-                    padding: 40px; 
-                    border-radius: 10px; 
-                    box-shadow: 0 4px 8px rgba(0,0,0,0.1); 
-                }
-                h1 { color: #333; font-size: 2.5rem; margin-bottom: 10px; }
-                .server-badge { 
-                    display: inline-block;
-                    background: #007bff; 
-                    color: white; 
-                    padding: 10px 20px; 
-                    border-radius: 5px; 
-                    font-size: 20px; 
-                    font-weight: bold;
-                    margin-top: 15px;
-                }
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <h1>Hello from ${SERVER_NAME}!</h1>
-                <p>Nginx successfully routed your traffic here.</p>
-                <div class="server-badge">Internal Port: ${PORT}</div>
+        <div style="text-align: center; font-family: sans-serif; margin-top: 50px;">
+            <h1>Hello from ${SERVER_NAME}!</h1>
+            <p>Nginx successfully routed your traffic here.</p>
+            <div style="display: inline-block; background: #007bff; color: white; padding: 10px 20px; border-radius: 5px;">
+                Internal Port: ${PORT}
             </div>
-        </body>
-        </html>
+        </div>
     `);
 });
 
-// Start the server
-app.listen(PORT, () => {
-    console.log(`${SERVER_NAME} is active and listening on port ${PORT}`);
+// Individual health check
+app.get('/health', (req, res) => {
+    res.json({
+        server: SERVER_NAME,
+        port: Number(PORT),
+        status: 'UP',
+        uptimeSeconds: Math.floor(process.uptime())
+    });
+});
+
+// Aggregated health check for ALL servers
+app.get('/status', async (req, res) => {
+    const results = await Promise.all(
+        ALL_SERVERS.map(async (srv) => {
+            try {
+                const response = await fetch(`http://127.0.0.1:${srv.port}/health`, {
+                    signal: AbortSignal.timeout(1000)
+                });
+                if (!response.ok) throw new Error('Unhealthy');
+                return await response.json();
+            } catch {
+                return {
+                    server: srv.name,
+                    port: srv.port,
+                    status: 'DOWN',
+                    uptimeSeconds: 0
+                };
+            }
+        })
+    );
+
+    const healthyCount = results.filter(s => s.status === 'UP').length;
+
+    res.json({
+        handledBy: SERVER_NAME,
+        totalServers: results.length,
+        healthyServers: healthyCount,
+        servers: results
+    });
+});
+
+app.listen(PORT, '127.0.0.1', () => {
+    console.log(`${SERVER_NAME} listening on 127.0.0.1:${PORT}`);
 });

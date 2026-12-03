@@ -1,14 +1,9 @@
 {
   "name": "load_balancer_project",
   "version": "1.0.0",
-  "description": "",
-  "license": "ISC",
-  "author": "",
-  "type": "commonjs",
+  "description": "DevOps Load Balancer with CI/CD",
   "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
+  "type": "commonjs",
   "dependencies": {
     "express": "^4.18.2"
   }

@@ -1,0 +1,56 @@
+name: Build, Test, and Deploy Load Balancer
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Check Node.js syntax
+        run: node --check server/index.js
+
+      - name: Build Docker image
+        run: docker build -t lb-test .
+
+      - name: Start container and test all servers
+        run: |
+          docker run -d --name lb-container -p 8080:8080 -e PORT=8080 lb-test
+          sleep 5
+
+          EXPECTED=$(grep -c "server 127.0.0.1:" load_balancer/nginx.conf)
+          echo "Expected servers from nginx.conf: $EXPECTED"
+
+          STATUS_JSON=$(curl -sf http://localhost:8080/status)
+          echo "$STATUS_JSON"
+
+          HEALTHY=$(echo "$STATUS_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.healthyServers);")
+          TOTAL=$(echo "$STATUS_JSON" | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.totalServers);")
+
+          if [ "$TOTAL" -ne "$EXPECTED" ] || [ "$HEALTHY" -ne "$EXPECTED" ]; then
+            echo "FAILED: Expected $EXPECTED healthy servers, got $HEALTHY/$TOTAL"
+            docker logs lb-container
+            exit 1
+          fi
+
+          echo "Testing round-robin routing..."
+          for i in $(seq 1 $((EXPECTED * 2))); do
+            curl -sf http://localhost:8080/ | grep -o "Hello from [^<]*"
+          done
+
+      - name: Clean up test container
+        if: always()
+        run: docker rm -f lb-container || true
+
+      - name: Deploy to Render
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          curl -sf -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+          echo "Triggered Render deployment!"
